@@ -51,3 +51,7 @@ One HTML page shares the API deployment and calls the same prediction endpoint. 
 ## Deploy the tested image by digest
 
 Reusing the latest tag can leave Lambda running an older image. CI tests the container offline. A manual release from main publishes that same image and passes its immutable ECR digest to Terraform. This separates code review from changes to paid AWS resources.
+
+## Keep the threshold fixed after testing
+
+At 0.85, the hybrid scored 87.67% macro F1 on 916 filtered reviews, 0.33 points below target. It avoided 410 calls and finished 0.12 points behind full Lite coverage. We kept the threshold unchanged to avoid tuning against the test results. Earlier notebook experiments may overlap this split, so fresh labels are needed for independent confirmation.

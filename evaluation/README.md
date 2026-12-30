@@ -38,3 +38,18 @@ python -m evaluation.report --refresh
 The optional diagnostic replays original Lite failures and prints counts. Replays can differ from the original replies. The benchmark reuses predictions keyed by model, prompt, settings and review. Micro keeps the same prompt. Lite v2 asks for the closer binary label on mixed or unclear reviews.
 
 MLflow logs raw model scores before fallback. The report evaluates the complete policy after fallback. It substitutes LR for invalid labels and uses stored token prices and request times. Live results can vary. No test reviews are used for threshold selection.
+
+## Final evaluation
+
+Freeze the model, prompt and threshold before scoring. Run from the repository root with the evaluation requirements installed.
+
+```bash
+python -m evaluation.final          # offline replay from data/test_cache
+python -m evaluation.final --live   # paid, sends missing reviews to Bedrock in London
+```
+
+Both commands write [final.md](final.md) only after every reply is available. The live run calls Lite once per distinct review to compare full coverage and selective routing on identical replies. The hybrid call count is simulated. Retries and network outages are outside the quality comparison. Live responses can vary.
+
+Of 983 test rows, we removed 3 blank reviews and 63 matches to training or validation after lowercasing and collapsing whitespace. We kept the first of each remaining duplicate, removing one repeated row with the same label. The models receive the original text with outer whitespace removed. This differs from the earlier validation filter, which excluded exact training matches only.
+
+Refitting the LR pipeline on the current 3,931 training rows reproduced its vocabulary and coefficients. The earlier notebook reports 4,914 training rows, so earlier experiments may have included test reviews. The original label source is unverified. This is an internal comparison on the current split. Independent validation would require fresh labelled reviews. Do not run the notebook's test writers on the source files because they overwrite CSVs.
