@@ -99,17 +99,24 @@ The [GitHub Actions workflow](.github/workflows/deploy-classic.yml) tests pull r
 
 The workflow publishes the tested image to Amazon ECR and passes its immutable digest to Terraform. The Lambda image digest matched ECR, and live requests exercised both model routes.
 
-### What happens when Bedrock fails?
+### Technical stack
 
-The API can still return HTTP 200 using LR. The [CloudWatch dashboard](infra/classic_ml/monitoring.tf) therefore tracks fallback among routed predictions separately from API errors. It also shows throughput, P50/P95 latency, routing share and estimated token cost. Prediction logs omit review text.
+| Layer | Technologies |
+|---|---|
+| Language and runtime | ![Python 3.12](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) |
+| Model training and evaluation | ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white) ![Joblib](https://img.shields.io/badge/Joblib-475569) |
+| Experiment tracking | ![MLflow](https://img.shields.io/badge/MLflow-0194E2?logo=mlflow&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white) |
+| LLM inference | ![Amazon Bedrock](https://img.shields.io/badge/Amazon_Bedrock-EC7211) ![Nova Lite](https://img.shields.io/badge/Nova_Lite-EC7211) ![Boto3](https://img.shields.io/badge/Boto3-475569) |
+| API and validation | ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![Pydantic](https://img.shields.io/badge/Pydantic-E92063?logo=pydantic&logoColor=white) ![Mangum](https://img.shields.io/badge/Mangum-475569) ![Uvicorn](https://img.shields.io/badge/Uvicorn-475569) |
+| Web interface | ![HTML5](https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=white) ![CSS](https://img.shields.io/badge/CSS-663399?logo=css&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-323330?logo=javascript&logoColor=white) |
+| Testing and CI/CD | ![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white) ![HTTPX](https://img.shields.io/badge/HTTPX-475569) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white) |
+| Container packaging and storage | ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Amazon ECR](https://img.shields.io/badge/Amazon_ECR-EC7211) |
+| Serverless hosting | ![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-EC7211) ![API Gateway](https://img.shields.io/badge/API_Gateway-EC7211) ![IAM](https://img.shields.io/badge/IAM-EC7211) |
+| Infrastructure and state | ![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white) ![Amazon S3](https://img.shields.io/badge/Amazon_S3-EC7211) ![DynamoDB](https://img.shields.io/badge/DynamoDB-EC7211) |
+| Monitoring and alerts | ![CloudWatch](https://img.shields.io/badge/CloudWatch-EC7211) ![Amazon SNS](https://img.shields.io/badge/Amazon_SNS-EC7211) |
 
-![CloudWatch counts of completed and routed predictions during live demo testing](assets/cloudwatch.png)
+### Monitoring
 
-*Five-minute counts from smoke tests in London. The chart verifies metric collection at low volume. It does not measure load capacity.*
+The [Amazon CloudWatch dashboard](infra/classic_ml/monitoring.tf) tracks request volume, median and P95 latency, client and server error rates, and estimated Bedrock cost per 1,000 predictions. It also shows how often reviews go to Nova Lite and how often those requests fall back to logistic regression.
 
-SNS alerts cover three conditions in a five-minute window:
-
-- More than 15% fallback across at least 10 routed predictions.
-- More than 5% server errors across at least 20 API requests.
-- Two or more Lambda execution errors.
-
+CloudWatch alarms trigger **Amazon SNS email alerts** when server errors, Lambda failures or the fallback rate exceed their thresholds.
