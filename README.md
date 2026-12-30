@@ -1,201 +1,82 @@
-# Sentiment Classifier — MLOps Deployment on AWS
+# Hybrid sentiment analysis on AWS
 
-A production-style deployment of a machine learning sentiment classifier, built to demonstrate
-end-to-end MLOps practices: experiment tracking, containerization, infrastructure as code,
-CI/CD, and observability on AWS.
+When is a second opinion worth an LLM call? This project classifies product reviews with logistic regression (LR) and sends uncertain reviews to Amazon Nova Lite through Bedrock.
 
-**Live stack:** scikit-learn → MLflow → FastAPI → Docker → AWS Lambda → API Gateway → CloudWatch,
-provisioned entirely through Terraform and deployed via GitHub Actions.
+[Final comparison](evaluation/final.md) · [Validation benchmark](evaluation/results.md) · [Engineering decisions](docs/design_decisions.md) · [Reproduce the results](evaluation/README.md)
 
-> This repository currently implements the classic ML (scikit-learn) serving path. A second,
-> transformer-based model served via Amazon SageMaker is planned as a parallel deployment path.
+On 916 filtered test reviews, hybrid macro F1 was **87.67%**, compared with **80.00%** for LR and **87.79%** for Lite on every review with LR fallback. Routing avoided **44.8%** of calls. This internal result fell 0.33 percentage points short of the 88% target.
 
----
+## How it works
 
-## Highlights
+~~~mermaid
+flowchart LR
+  UI[Browser] --> GW[API Gateway]
+  GW --> API[FastAPI on Lambda]
+  API --> LR[CountVectorizer + LR]
+  LR -->|Above 85%| R[Return LR]
+  LR -->|85% or below| L[Bedrock Nova Lite]
+  L -->|Valid label| N[Return Lite]
+  L -->|Invalid or unavailable| R
+  API -. Metrics .-> CW[CloudWatch]
+  CW --> SNS[Email alerts via SNS]
+~~~
 
-- **Infrastructure as Code** — 100% of AWS infrastructure (compute, networking, IAM, monitoring)
-  defined in Terraform, with remote state management (S3 + DynamoDB locking) for safe collaboration
-  between local development and CI/CD.
-- **CI/CD pipeline** — GitHub Actions automatically tests, builds, and deploys on every push:
-  no manual deployment steps.
-- **Experiment tracking & model registry** — MLflow tracks every training run's parameters and
-  metrics, with the best model versioned in the MLflow Model Registry.
-- **Serverless, cost-efficient architecture** — AWS Lambda + API Gateway scale to zero; no idle
-  compute cost.
-- **Observability** — CloudWatch metrics, logs, and automated alarm-based alerting (via SNS) on
-  error thresholds.
-- **Containerized, cloud-portable service** — a standard FastAPI application, decoupled from the
-  Lambda runtime via an adapter layer, so the same service could be redeployed on ECS, EKS, or any
-  container platform with minimal changes.
+LR runs first, so a fallback needs no second local prediction. Bedrock gets one retry for eligible failures. Connection and read timeouts are one and two seconds per attempt. Only complete positive or negative replies pass validation. The API reports the LR score separately because Nova Lite can disagree.
 
----
+## Model selection
 
-## Architecture
+We compared Nova Micro and Nova Lite across 51 thresholds each. On 666 validation reviews, LR achieved 83.0% macro F1. The selected hybrid policy reached 89.9% while calling Lite on 367 reviews. Calling Lite on all reviews with the revised prompt reached 90.77%. Both Lite policies use LR for invalid replies.
 
-```
-┌────────────────┐     ┌─────────────┐     ┌──────────────────────────┐
-│  Training       │────▶│   MLflow    │────▶│  Model Registry           │
-│  (scikit-learn) │     │  Tracking   │     │  (sentiment-classic-v1)   │
-└────────────────┘     └─────────────┘     └──────────────────────────┘
-                                                        │
-                                                        ▼
-                                          ┌──────────────────────────┐
-                                          │  FastAPI + Mangum         │
-                                          │  (containerized)          │
-                                          └──────────────────────────┘
-                                                        │
-                                                        ▼  Docker image → Amazon ECR
-                                          ┌──────────────────────────┐
-                                          │  AWS Lambda                │
-                                          │  (container image runtime) │
-                                          └──────────────────────────┘
-                                                        │
-                                                        ▼
-                                          ┌──────────────────────────┐
-                                          │  API Gateway (HTTP API)    │
-                                          │  POST /predict              │
-                                          └──────────────────────────┘
-                                                        │
-                                                        ▼
-                                          ┌──────────────────────────┐
-                                          │  CloudWatch                │
-                                          │  Logs · Metrics · Alarms   │
-                                          │  → SNS email alerts        │
-                                          └──────────────────────────┘
+We selected 0.85 to reduce network calls. The 6% invalid reply target was met by a narrow margin (22/367). The [evaluation notes](evaluation/README.md#final-evaluation) explain the split history and limits on generalisation.
 
-Infrastructure provisioned via Terraform | State: S3 (remote) + DynamoDB (locking)
-Deployment automated via GitHub Actions (test → build → push → apply)
-```
+## Run locally
 
----
+Use Python 3.12 from the project root. The repository includes the fitted pipeline. No training data is needed for the API or unit tests.
 
-## Tech Stack
+~~~bash
+python3.12 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements-test.txt uvicorn
+python -m pytest classic_ml/tests
+python -m uvicorn classic_ml.app:app --reload
+~~~
 
-| Category | Technology |
-|---|---|
-| Modeling | Python, scikit-learn, GridSearchCV |
-| Experiment tracking / Model registry | MLflow |
-| API framework | FastAPI |
-| Serverless adapter | Mangum |
-| Containerization | Docker |
-| Compute | AWS Lambda (container image) |
-| API layer | Amazon API Gateway (HTTP API) |
-| Container registry | Amazon ECR |
-| Infrastructure as Code | Terraform (S3 + DynamoDB remote backend) |
-| CI/CD | GitHub Actions |
-| Observability | Amazon CloudWatch, Amazon SNS |
-| Identity & access | AWS IAM (least-privilege roles) |
+Open [the review form](http://127.0.0.1:8000/). Tests mock Bedrock. Live routing requires AWS credentials with permission to invoke Nova Lite in London and may incur charges. Avoid personal information.
 
----
+~~~bash
+curl http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+  -d '{"text":"I love this product"}'
+~~~
 
-## Repository Structure
+Example response with illustrative timing and cost:
 
-```
-classic_ml/           Training script, FastAPI service, Dockerfile, unit tests
-infra/
-  bootstrap/           Terraform: remote state backend (S3 + DynamoDB)
-  classic_ml/          Terraform: ECR, IAM, Lambda, API Gateway, CloudWatch alarm
-model/                  Serialized model artifact
-notebooks/              Exploratory data analysis and model development
-.github/workflows/      CI/CD pipeline definitions
-requirements.txt
-run_mlflow.sh
-```
+~~~json
+{
+  "label": "positive",
+  "model_used": "nova-lite",
+  "lr_confidence": 0.687,
+  "routing_reason": "low_confidence",
+  "fallback": false,
+  "cost_usd": 0.000006,
+  "latency_ms": 235
+}
+~~~
 
----
+POST /predict accepts 1–5,000 characters after trimming. GET /health is available locally. API Gateway exposes GET / and POST /predict.
 
-## System Design Notes
+## Training and evaluation
 
-**Serving layer.** The model is served through a standard FastAPI application rather than
-Lambda-specific code, keeping the service portable across compute targets. [Mangum](https://github.com/jordaneremieff/mangum)
-adapts FastAPI's ASGI interface to AWS Lambda's event-driven invocation model, so the same
-codebase runs unmodified in a local dev server or inside Lambda.
+Install evaluation/requirements.txt. Training needs data/inputs/train.csv and valid.csv with text and sentiment columns. Create mlflow_data with mkdir -p mlflow_data and run bash run_mlflow.sh. In a second activated terminal run python classic_ml/train.py. This logs metrics and a model to local MLflow and replaces model/classic_pipeline.joblib. Docker packages that file directly.
 
-**Infrastructure.** All resources — ECR repository, IAM execution role, Lambda function, API
-Gateway route/integration, and CloudWatch alarm — are declared in Terraform. Terraform state is
-stored remotely in S3 with DynamoDB-backed locking, so the CI/CD pipeline and local development
-operate against a single source of truth for infrastructure state, avoiding drift or duplicate
-resource creation.
+## Delivery and monitoring
 
-**CI/CD.** A GitHub Actions workflow triggers on pushes to the relevant paths, running the test
-suite, rebuilding and pushing the container image to ECR, and applying the Terraform
-configuration — making every deployment reproducible and auditable via the Git history.
+The workflow runs tests, Terraform validation and an offline Docker check on pull requests to main and relevant pushes. Manual dispatch on main publishes the tested image to ECR and applies Terraform using its digest.
 
-**Observability.** CloudWatch captures structured invocation logs and standard Lambda metrics
-(invocation count, error rate, duration) with no additional instrumentation required. A
-CloudWatch alarm monitors the error rate and publishes to an SNS topic for email alerting.
-Prediction inputs/outputs are additionally logged to support future data drift analysis.
+Deployment requires the remote backend in infra/bootstrap, an existing sentiment-classic ECR repository in London and AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in GitHub Actions secrets. Review Terraform changes and configure the SNS recipient before dispatch. The public endpoint can generate paid requests. Budget alerts do not cap spending.
 
-**Cost model.** The architecture is intentionally serverless end-to-end: Lambda and API Gateway
-incur no idle cost and bill only per invocation, making the service cost-efficient at any traffic
-level, including zero.
+After CI passes and the PR is merged, select **Actions → Hybrid sentiment CI and manual deployment → Run workflow → main**. Verify the form, both model routes and the fallback flag. Confirm the SNS email subscription.
 
----
-
-## Getting Started
-
-### Prerequisites
-- Python 3.12, Docker, Terraform, AWS CLI (configured with an IAM user)
-
-### Local development
-
-```bash
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-
-./run_mlflow.sh                        # start local MLflow tracking server
-python classic_ml/train.py             # train + log to MLflow
-
-uvicorn classic_ml.app:app --reload --port 8000
-curl -X POST http://127.0.0.1:8000/predict \
-  -H "Content-Type: application/json" -d '{"text": "I love this product"}'
-```
-
-### Deployment
-
-```bash
-# one-time: provision the Terraform remote state backend
-cd infra/bootstrap && terraform init && terraform apply
-
-# build and push the container image
-docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t sentiment-classic -f classic_ml/Dockerfile . --load
-docker push <account-id>.dkr.ecr.eu-west-2.amazonaws.com/sentiment-classic:latest
-
-# provision application infrastructure
-cd infra/classic_ml && terraform init && terraform apply
-```
-
-Subsequent pushes to `main` affecting `classic_ml/` or `infra/classic_ml/` trigger the CI/CD
-pipeline automatically.
-
----
-
-## API
-
-**POST `/predict`**
-
-```json
-// Request
-{ "text": "I love this product" }
-
-// Response
-{ "label": "positive", "score": 0.69 }
-```
-
-**GET `/health`** — liveness check, returns `{"status": "ok"}`.
-
----
-
-## Roadmap
-
-- [ ] Load model dynamically from MLflow Model Registry at runtime rather than baking into the image
-- [ ] Sampled prediction logging to S3 with a scheduled drift-analysis job
-- [ ] Second deployment path: transformer model (HuggingFace/PyTorch) via SageMaker Serverless Inference
-- [ ] Cross-model benchmarking (latency, cost, accuracy) between the two serving paths
-
----
+The sentiment-hybrid CloudWatch dashboard tracks API traffic, latency, errors, routing, fallback and estimated token costs. The fallback alarm can reveal Bedrock failures even when the API returns HTTP 200. Measuring production accuracy requires labelled feedback.
 
 ## License
 

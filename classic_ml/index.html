@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review sentiment · Sentiment Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6f1;color:#183c34;font:16px/1.5 system-ui,sans-serif}
+main{width:min(940px,92%);margin:5vh auto}
+header{display:flex;align-items:center;gap:10px;font-weight:700;border-bottom:1px solid #ccd6cf;padding-bottom:18px}
+svg{background:#174c41;border-radius:10px}
+h1{font:normal clamp(38px,6vw,64px)/1.1 Georgia;letter-spacing:-.045em;margin:48px 0 12px}
+p,small,dt{color:#536962}
+p{margin:0 0 28px}
+article{display:grid;grid-template-columns:1.25fr 1fr;background:white;border:1px solid #d7ded7;border-radius:20px;overflow:hidden}
+form,section{padding:clamp(20px,3vw,34px)}
+label,b{font-weight:650}
+textarea{width:100%;resize:vertical;display:block;margin:14px 0 6px;font:inherit;color:inherit;padding:16px;border:1px solid #afbeb4;border-radius:10px}
+small{display:block;font-size:13px}
+#count{text-align:right}
+button{cursor:pointer;color:inherit;background:white;border:1px solid #ced9d1;border-radius:24px;padding:7px 13px;font:inherit;font-size:14px}
+button:hover{background:#edf5ee}
+#submit{width:100%;background:#174c41;color:white;border:none;font-size:16px;font-weight:600;padding:13px;margin-top:24px}
+#submit:hover{background:#226255}
+button:disabled{opacity:.55;cursor:wait}
+.examples{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px}
+section{background:#e6efe7}
+h2{font:normal 36px Georgia;margin:24px 0 12px}
+#reason{font-size:15px}
+dl{margin:0}
+dl div{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #c6d6ca;padding:12px 0;font-size:14px}
+dd{margin:0;text-align:right;font-weight:600}
+footer{margin:20px 4px}
+@media(max-width:720px){article{grid-template-columns:1fr}h1{margin-top:26px}}
+</style>
+<main>
+<header><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M9 19v5m6-13v13m6-9v9m6-16v16" stroke="#ceefaa" stroke-width="3" stroke-linecap="round"/></svg>Sentiment Lab</header>
+<h1>Review sentiment</h1>
+<p>Classify a product review and see how the system chose its prediction.</p>
+<article>
+<form>
+<label for="review">Product review</label>
+<textarea id="review" rows="6" required maxlength="5000" placeholder="Paste a review or try an example…" aria-describedby="privacy"></textarea>
+<small id="count">0 / 5,000</small>
+<div class="examples"><small>Try an example</small>
+<button type="button">Headphones</button><button type="button">Kettle</button><button type="button">Charger</button></div>
+<button id="submit">Analyse review →</button>
+</form>
+<section aria-live="polite" aria-atomic="true">
+<b>Prediction</b>
+<h2 id="label">Ready to analyse</h2>
+<p id="reason">Logistic regression (LR) scores each review first. At 85% confidence or below, Nova Lite gets a second look.</p>
+<dl>
+<div><dt>Final model</dt><dd>—</dd></div>
+<div><dt>LR confidence</dt><dd>—</dd></div>
+<div><dt>Processing time</dt><dd>—</dd></div>
+<div><dt>Estimated LLM cost</dt><dd>—</dd></div>
+<div><dt>Fallback</dt><dd>—</dd></div>
+</dl>
+</section>
+</article>
+<footer><small id="privacy">Reviews may be sent to Amazon Bedrock in London. Leave out personal information.</small></footer>
+</main>
+<script>
+const form = document.querySelector('form');
+const review = document.querySelector('#review');
+const examples = [
+  'Excellent sound quality. I love these headphones and highly recommend them!',
+  'The kettle looks beautiful, but it started leaking after two days.',
+  'The charger works as expected.'
+];
+function show(title, message, values = []) {
+  document.querySelector('#label').textContent = title;
+  document.querySelector('#reason').textContent = message;
+  document.querySelectorAll('dd').forEach((item, i) => item.textContent = values[i] ?? '—');
+}
+review.oninput = () => {
+  review.setCustomValidity(review.value.trim() ? '' : 'Enter a review.');
+  document.querySelector('#count').textContent = review.value.length + ' / 5,000';
+  show('Ready to analyse', 'Submit the review to see the prediction and routing decision.');
+};
+document.querySelectorAll('.examples button').forEach((button, i) => {
+  button.onclick = () => { review.value = examples[i]; review.oninput(); review.focus(); };
+});
+const reasons = {
+  high_confidence: 'LR confidence exceeded 85%, so the system skipped Nova Lite.',
+  low_confidence: 'LR confidence was 85% or lower. Nova Lite supplied the final label.',
+  timeout: 'Nova Lite timed out. The system used the original LR prediction.',
+  invalid_output: 'Nova Lite returned an invalid answer. The system used LR.',
+  bedrock_error: 'Bedrock was unavailable. The system used LR.'
+};
+form.onsubmit = async event => {
+  event.preventDefault();
+  for (const field of form.elements) field.disabled = true;
+  show('Analysing…', 'Waiting for the prediction.');
+  try {
+    const response = await fetch('/predict', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:review.value}), signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    show(data.label === 'positive' ? 'Positive' : 'Negative', reasons[data.routing_reason], [
+      data.model_used === 'lr' ? 'Logistic regression' : 'Nova Lite',
+      (100 * data.lr_confidence).toFixed(1) + '%', data.latency_ms + ' ms',
+      data.cost_usd == null ? 'Unknown' : '$' + data.cost_usd.toFixed(7),
+      data.fallback ? 'Yes' : 'No'
+    ]);
+  } catch {
+    show('Request failed', 'Check your connection and try again.');
+  } finally {
+    for (const field of form.elements) field.disabled = false;
+  }
+};
+</script>
+</html>

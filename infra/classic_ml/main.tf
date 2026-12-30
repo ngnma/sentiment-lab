@@ -39,14 +39,35 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+resource "aws_iam_role_policy" "invoke_nova_lite" {
+  name = "invoke-nova-lite"
+  role = aws_iam_role.lambda_exec.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "bedrock:InvokeModel"
+      Resource = "arn:aws:bedrock:eu-west-2::foundation-model/amazon.nova-lite-v1:0"
+    }]
+  })
+}
+
+variable "image_digest" {
+  type = string
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.image_digest))
+    error_message = "Supply the ECR digest of the tested image."
+  }
+}
+
 # Lambda function -> pointing at our Docker image
 resource "aws_lambda_function" "classic_ml" {
   function_name = "sentiment-classic"
   role          = aws_iam_role.lambda_exec.arn
   package_type  = "Image"   # package_type = "Image" — tells Lambda "you're getting a Docker image"
-  image_uri     = "${aws_ecr_repository.classic_ml.repository_url}:latest"  # image_uri — points at the ECR repo you just made, tag latest
-  timeout       = 10    # timeout / memory_size — Lambda kills our function if it runs longer than timeout seconds; scikit-learn + our pipeline needs enough memory to load without crashing. 512MB and 10s is a safe starting point for a small model.
-  memory_size   = 512
+  image_uri     = "${aws_ecr_repository.classic_ml.repository_url}@${var.image_digest}"
+  timeout       = 20
+  memory_size   = 1024
 }
 
 # API Gateway -> giving our Lambda a public URL
@@ -65,6 +86,12 @@ resource "aws_apigatewayv2_integration" "lambda_integration" {
 }
 
 # define the URL path for our endpoint
+resource "aws_apigatewayv2_route" "home" {
+  api_id    = aws_apigatewayv2_api.http_api.id
+  route_key = "GET /"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda_integration.id}"
+}
+
 resource "aws_apigatewayv2_route" "predict_route" {
   api_id    = aws_apigatewayv2_api.http_api.id
   route_key = "POST /predict"   # the actual URL path being wired up
@@ -100,21 +127,4 @@ resource "aws_sns_topic_subscription" "email_alert" {
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
   endpoint  = "n.mashayekhi456@gmail.com"  
-}
-
-# watches the Errors metric for our specific Lambda function, and fires if there's more than 1 error (threshold = 1) within a 5-minute window (period = 300 seconds).
-resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
-  alarm_name          = "sentiment-classic-error-rate"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "Errors"
-  namespace           = "AWS/Lambda"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 1
-  alarm_description   = "Triggers if the Lambda has any errors in a 5-minute window"
-  dimensions = {
-    FunctionName = aws_lambda_function.classic_ml.function_name
-  }
-  alarm_actions = [aws_sns_topic.alerts.arn]
 }
