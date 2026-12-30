@@ -22,9 +22,9 @@ def predict(text: str) -> Dict[str, Union[str, float]]:
         predict._pipeline = load(MODEL_PATH)
 
     pipeline = predict._pipeline
-    label = pipeline.predict([text])[0]
     probabilities = pipeline.predict_proba([text])[0]
 
+    label = pipeline.classes_[probabilities.argmax()]
     return {"label": str(label), "score": float(probabilities.max())}
 
 if __name__ == "__main__":

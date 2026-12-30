@@ -39,6 +39,19 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+resource "aws_iam_role_policy" "invoke_nova_lite" {
+  name = "invoke-nova-lite"
+  role = aws_iam_role.lambda_exec.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "bedrock:InvokeModel"
+      Resource = "arn:aws:bedrock:eu-west-2::foundation-model/amazon.nova-lite-v1:0"
+    }]
+  })
+}
+
 # Lambda function -> pointing at our Docker image
 resource "aws_lambda_function" "classic_ml" {
   function_name = "sentiment-classic"

@@ -1,16 +1,39 @@
-from fastapi import FastAPI
-from pydantic import BaseModel
-from joblib import load
-from mangum import Mangum
-from pathlib import Path
+import json
+from functools import lru_cache
+from time import perf_counter
+from typing import Literal
 
-MODEL_PATH = Path(__file__).parent / "model" / "classic_pipeline.joblib"
+from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError
+from fastapi import FastAPI
+from mangum import Mangum
+from pydantic import BaseModel, ConfigDict, Field
+
+from classic_ml.predict import predict as predict_lr
+from shared.llm import LITE, bedrock, classify
+from shared.router import use_llm
+
 app = FastAPI()
-pipeline = load(MODEL_PATH)  # loaded once, when the container starts
+THRESHOLD = 0.85
+
+
+@lru_cache
+def client():
+    return bedrock(read_timeout=2)
 
 
 class PredictRequest(BaseModel):
-    text: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=5000)
+
+
+class PredictResponse(BaseModel):
+    label: Literal["positive", "negative"]
+    model_used: Literal["lr", "nova-lite"]
+    lr_confidence: float = Field(ge=0, le=1)
+    fallback: bool
+    routing_reason: Literal["high_confidence", "low_confidence", "invalid_output",
+                            "timeout", "bedrock_error"]
+    latency_ms: float = Field(ge=0)
 
 
 @app.get("/health")
@@ -19,19 +42,32 @@ def health():
 
 
 @app.post("/predict")
-def predict(request: PredictRequest):
-    proba = pipeline.predict_proba([request.text])[0]
-    label_index = proba.argmax()
-    label = pipeline.classes_[label_index]
-    score = float(proba[label_index])
-    
-    print(f"PREDICTION_LOG input={request.text!r} label={label} score={score:.4f}")
+def predict(request: PredictRequest) -> PredictResponse:
+    start = perf_counter()
+    lr = predict_lr(request.text)
+    label, model, reason = lr["label"], "lr", "high_confidence"
+    routed = use_llm(lr["score"], THRESHOLD)
+    details = {}
+    if routed:
+        try:
+            result = classify(client(), LITE, request.text)
+            details = {"llm_ms": result["latency_ms"], "cost_usd": result["cost_usd"]}
+            if result["label"] is None:
+                reason = "invalid_output"
+            else:
+                label, model, reason = result["label"], "nova-lite", "low_confidence"
+        except (ConnectTimeoutError, ReadTimeoutError):
+            reason = "timeout"
+        except (BotoCoreError, ClientError) as error:
+            reason = "bedrock_error"
+            details["error"] = (error.response["Error"]["Code"] if isinstance(error, ClientError)
+                                else type(error).__name__)
 
-    return {"label": label, "score": score}
+    response = PredictResponse(label=label, model_used=model, lr_confidence=lr["score"],
+                               fallback=routed and model == "lr", routing_reason=reason,
+                               latency_ms=round((perf_counter() - start) * 1000, 2))
+    print(json.dumps({"event": "prediction", **response.model_dump(), **details}))
+    return response
 
 
-handler = Mangum(app)  # this is what Lambda actually calls
-# Why mangum: this is the important detail. Lambda doesn't run a normal web server listening on a port — 
-# it just executes a function every time it receives an "event." 
-# Mangum is a small adapter that translates a Lambda event into a regular HTTP request FastAPI understands, 
-# and translates FastAPI's response back into what Lambda expects. Without it, FastAPI can't run inside Lambda at all.
+handler = Mangum(app)

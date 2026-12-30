@@ -1,4 +1,5 @@
 # Sentiment Classifier — MLOps Deployment on AWS
+[Evaluation results](evaluation/results.md) · [Reproduce the benchmark](evaluation/README.md) · [Design decisions](docs/design_decisions.md)
 
 A production-style deployment of a machine learning sentiment classifier, built to demonstrate
 end-to-end MLOps practices: experiment tracking, containerization, infrastructure as code,
@@ -181,8 +182,19 @@ pipeline automatically.
 { "text": "I love this product" }
 
 // Response
-{ "label": "positive", "score": 0.69 }
+{
+  "label": "positive",
+  "model_used": "nova-lite",
+  "lr_confidence": 0.69,
+  "fallback": false,
+  "routing_reason": "low_confidence",
+  "latency_ms": 235
+}
 ```
+
+The hybrid API accepts 1–5,000 characters after trimming. At LR confidence ≤ 0.85 the review is sent to Nova Lite in London. This can incur Bedrock charges. Invalid labels and AWS errors trigger LR fallback. The former `score` field is now `lr_confidence`, even when Lite supplies the label.
+
+Run offline tests with `python -m pytest classic_ml/tests` after installing `evaluation/requirements.txt`.
 
 **GET `/health`** — liveness check, returns `{"status": "ok"}`.
 

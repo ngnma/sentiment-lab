@@ -6,4 +6,5 @@ mlflow_data/
 **/.terraform/
 *.tfstate*
 
-/docs
+/docs/*
+!/docs/design_decisions.md
