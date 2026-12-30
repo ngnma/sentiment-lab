@@ -43,3 +43,7 @@ FastAPI validates requests and responses with Pydantic. We accept only a complet
 Bedrock can fail while the API still returns a successful LR prediction. We measure fallback only among routed predictions. CloudWatch extracts three metrics from prediction logs without an extra network call. Cost estimates include LR-only requests at zero and exclude calls with unknown token usage.
 
 Initial five-minute SNS alerts cover more than 15% fallback (at least 10 routed predictions), more than 5% server errors (at least 20 API requests), or two Lambda failures. Minimum volumes reduce false alarms from isolated failures.
+
+## Serve the demo from FastAPI
+
+One HTML page shares the API deployment and calls the same prediction endpoint. This avoids a second hosting service. The page shows which model answered, whether fallback occurred and what the LLM call cost. Unknown charges are shown separately from zero-cost LR predictions.

@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from fastapi.responses import HTMLResponse
 from functools import lru_cache
 from time import perf_counter, time
 from typing import Literal
@@ -33,7 +35,13 @@ class PredictResponse(BaseModel):
     fallback: bool
     routing_reason: Literal["high_confidence", "low_confidence", "invalid_output",
                             "timeout", "bedrock_error"]
+    cost_usd: float | None = Field(default=None, ge=0)
     latency_ms: float = Field(ge=0)
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home():
+    return Path(__file__).with_name("index.html").read_text(encoding="utf-8")
 
 
 @app.get("/health")
@@ -64,6 +72,7 @@ def predict(request: PredictRequest) -> PredictResponse:
                                 else type(error).__name__)
 
     response = PredictResponse(label=label, model_used=model, lr_confidence=lr["score"],
+                               cost_usd=details.get("cost_usd") if routed else 0,
                                fallback=routed and model == "lr", routing_reason=reason,
                                latency_ms=round((perf_counter() - start) * 1000, 2))
     log_prediction(response, routed, details)

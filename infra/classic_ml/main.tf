@@ -78,6 +78,12 @@ resource "aws_apigatewayv2_integration" "lambda_integration" {
 }
 
 # define the URL path for our endpoint
+resource "aws_apigatewayv2_route" "home" {
+  api_id    = aws_apigatewayv2_api.http_api.id
+  route_key = "GET /"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda_integration.id}"
+}
+
 resource "aws_apigatewayv2_route" "predict_route" {
   api_id    = aws_apigatewayv2_api.http_api.id
   route_key = "POST /predict"   # the actual URL path being wired up

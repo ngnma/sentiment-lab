@@ -175,6 +175,8 @@ pipeline automatically.
 
 ## API
 
+Open `http://127.0.0.1:8000/` after starting Uvicorn to try the review form. Submitting a review can invoke Bedrock. The UI displays estimated token cost in USD, or Unknown if usage was unavailable.
+
 **POST `/predict`**
 
 ```json

@@ -6,7 +6,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 # copy app code inside the image
-COPY classic_ml/app.py classic_ml/predict.py ${LAMBDA_TASK_ROOT}/classic_ml/
+COPY classic_ml/index.html classic_ml/app.py classic_ml/predict.py ${LAMBDA_TASK_ROOT}/classic_ml/
 COPY shared/llm.py shared/router.py ${LAMBDA_TASK_ROOT}/shared/
 # copy trained model inside the image
 COPY model/classic_pipeline.joblib ${LAMBDA_TASK_ROOT}/model/classic_pipeline.joblib

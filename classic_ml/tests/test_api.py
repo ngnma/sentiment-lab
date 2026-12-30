@@ -75,3 +75,10 @@ def test_cloudwatch_metrics(routed, fallback, details, expected, capsys):
     event = json.loads(capsys.readouterr().out)
     metrics = event["_aws"]["CloudWatchMetrics"][0]["Metrics"]
     assert {event_metric["Name"]: event[event_metric["Name"]] for event_metric in metrics} == expected
+
+
+def test_home():
+    response = api.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "fetch('/predict'" in response.text
