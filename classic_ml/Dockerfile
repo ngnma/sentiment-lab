@@ -3,7 +3,7 @@ FROM public.ecr.aws/lambda/python:3.12
 
 # copy and install dependencies inside the image
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # copy app code inside the image
 COPY classic_ml/index.html classic_ml/app.py classic_ml/predict.py ${LAMBDA_TASK_ROOT}/classic_ml/

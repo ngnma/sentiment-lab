@@ -18,8 +18,7 @@ provisioned entirely through Terraform and deployed via GitHub Actions.
 - **Infrastructure as Code** — 100% of AWS infrastructure (compute, networking, IAM, monitoring)
   defined in Terraform, with remote state management (S3 + DynamoDB locking) for safe collaboration
   between local development and CI/CD.
-- **CI/CD pipeline** — GitHub Actions automatically tests, builds, and deploys on every push:
-  no manual deployment steps.
+- **CI/CD pipeline** — automated checks and manual deployment from main.
 - **Experiment tracking & model registry** — MLflow tracks every training run's parameters and
   metrics, with the best model versioned in the MLflow Model Registry.
 - **Serverless, cost-efficient architecture** — AWS Lambda + API Gateway scale to zero; no idle
@@ -66,7 +65,7 @@ provisioned entirely through Terraform and deployed via GitHub Actions.
                                           └──────────────────────────┘
 
 Infrastructure provisioned via Terraform | State: S3 (remote) + DynamoDB (locking)
-Deployment automated via GitHub Actions (test → build → push → apply)
+Manual deployment via GitHub Actions (test → build → push → apply)
 ```
 
 ---
@@ -119,9 +118,7 @@ stored remotely in S3 with DynamoDB-backed locking, so the CI/CD pipeline and lo
 operate against a single source of truth for infrastructure state, avoiding drift or duplicate
 resource creation.
 
-**CI/CD.** A GitHub Actions workflow triggers on pushes to the relevant paths, running the test
-suite, rebuilding and pushing the container image to ECR, and applying the Terraform
-configuration — making every deployment reproducible and auditable via the Git history.
+**CI/CD.** Pull requests to main and relevant pushes to main run tests, Terraform validation and an offline container check. Only manual dispatch on main can publish and deploy.
 
 **Observability.** CloudWatch captures structured invocation logs and standard Lambda metrics
 (invocation count, error rate, duration) with no additional instrumentation required. A
@@ -143,7 +140,7 @@ level, including zero.
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -r evaluation/requirements.txt
 
 ./run_mlflow.sh                        # start local MLflow tracking server
 python classic_ml/train.py             # train + log to MLflow
@@ -155,23 +152,9 @@ curl -X POST http://127.0.0.1:8000/predict \
 
 ### Deployment
 
-```bash
-# one-time: provision the Terraform remote state backend
-cd infra/bootstrap && terraform init && terraform apply
+The existing AWS account needs the Terraform backend, the sentiment-classic ECR repository in London and configured GitHub AWS secrets. For a fresh account, provision the backend and ECR repository first.
 
-# build and push the container image
-docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
-  -t sentiment-classic -f classic_ml/Dockerfile . --load
-docker push <account-id>.dkr.ecr.eu-west-2.amazonaws.com/sentiment-classic:latest
-
-# provision application infrastructure
-cd infra/classic_ml && terraform init && terraform apply
-```
-
-Subsequent pushes to `main` affecting `classic_ml/` or `infra/classic_ml/` trigger the CI/CD
-pipeline automatically.
-
----
+In GitHub Actions select Hybrid sentiment CI and manual deployment, choose main and run the workflow. This publishes the tested image and applies Terraform automatically. Review infrastructure changes before triggering it. Verify the public URL and prediction route after deployment.
 
 ## API
 

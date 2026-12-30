@@ -47,3 +47,7 @@ Initial five-minute SNS alerts cover more than 15% fallback (at least 10 routed 
 ## Serve the demo from FastAPI
 
 One HTML page shares the API deployment and calls the same prediction endpoint. This avoids a second hosting service. The page shows which model answered, whether fallback occurred and what the LLM call cost. Unknown charges are shown separately from zero-cost LR predictions.
+
+## Deploy the tested image by digest
+
+Reusing the latest tag can leave Lambda running an older image. CI tests the container offline. A manual release from main publishes that same image and passes its immutable ECR digest to Terraform. This separates code review from changes to paid AWS resources.

@@ -52,12 +52,20 @@ resource "aws_iam_role_policy" "invoke_nova_lite" {
   })
 }
 
+variable "image_digest" {
+  type = string
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.image_digest))
+    error_message = "Supply the ECR digest of the tested image."
+  }
+}
+
 # Lambda function -> pointing at our Docker image
 resource "aws_lambda_function" "classic_ml" {
   function_name = "sentiment-classic"
   role          = aws_iam_role.lambda_exec.arn
   package_type  = "Image"   # package_type = "Image" — tells Lambda "you're getting a Docker image"
-  image_uri     = "${aws_ecr_repository.classic_ml.repository_url}:latest"  # image_uri — points at the ECR repo you just made, tag latest
+  image_uri     = "${aws_ecr_repository.classic_ml.repository_url}@${var.image_digest}"
   timeout       = 10    # timeout / memory_size — Lambda kills our function if it runs longer than timeout seconds; scikit-learn + our pipeline needs enough memory to load without crashing. 512MB and 10s is a safe starting point for a small model.
   memory_size   = 512
 }

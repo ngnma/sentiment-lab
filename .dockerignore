@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!classic_ml/
+classic_ml/*
+!classic_ml/app.py
+!classic_ml/index.html
+!classic_ml/predict.py
+!shared/
+shared/*
+!shared/llm.py
+!shared/router.py
+!model/
+model/*
+!model/classic_pipeline.joblib
