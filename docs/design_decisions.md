@@ -37,3 +37,9 @@ With the revised prompt, 0.96 gave the highest qualifying validation F1 (90.77%)
 The API uses Lite v2 at 0.85. Compared with 0.96, this saves 176 calls per 666 reviews at a cost of 0.87 macro F1 points. The invalid rate (22/367) only narrowly meets the 6% target.
 
 FastAPI validates requests and responses with Pydantic. We accept only a complete positive or negative label from Bedrock. On invalid output, timeout or AWS failure, we return the existing LR prediction and record the reason without logging review text. The API reports LR confidence separately because it cannot measure confidence in the LLM answer.
+
+## Monitor fallback separately from API errors
+
+Bedrock can fail while the API still returns a successful LR prediction. We measure fallback only among routed predictions. CloudWatch extracts three metrics from prediction logs without an extra network call. Cost estimates include LR-only requests at zero and exclude calls with unknown token usage.
+
+Initial five-minute SNS alerts cover more than 15% fallback (at least 10 routed predictions), more than 5% server errors (at least 20 API requests), or two Lambda failures. Minimum volumes reduce false alarms from isolated failures.

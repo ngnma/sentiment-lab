@@ -57,3 +57,21 @@ def test_failure(runtime, error, reason):
     result = review()
     assert result["fallback"] and result["label"] == "negative"
     assert result["routing_reason"] == reason
+
+
+@pytest.mark.parametrize("routed, fallback, details, expected", [
+    (False, False, {}, {"RoutedPercent": 0, "UsdPerThousand": 0}),
+    (True, False, {"cost_usd": .00001}, {"RoutedPercent": 100, "FallbackPercent": 0, "UsdPerThousand": .01}),
+    (True, True, {"cost_usd": .00001}, {"RoutedPercent": 100, "FallbackPercent": 100, "UsdPerThousand": .01}),
+    (True, True, {}, {"RoutedPercent": 100, "FallbackPercent": 100}),
+])
+def test_cloudwatch_metrics(routed, fallback, details, expected, capsys):
+    import json
+
+    response = Mock()
+    response.model_dump.return_value = {"fallback": fallback}
+    response.fallback = fallback
+    app.log_prediction(response, routed, details)
+    event = json.loads(capsys.readouterr().out)
+    metrics = event["_aws"]["CloudWatchMetrics"][0]["Metrics"]
+    assert {event_metric["Name"]: event[event_metric["Name"]] for event_metric in metrics} == expected

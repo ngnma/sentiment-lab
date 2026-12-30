@@ -1,6 +1,6 @@
 import json
 from functools import lru_cache
-from time import perf_counter
+from time import perf_counter, time
 from typing import Literal
 
 from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError
@@ -66,8 +66,28 @@ def predict(request: PredictRequest) -> PredictResponse:
     response = PredictResponse(label=label, model_used=model, lr_confidence=lr["score"],
                                fallback=routed and model == "lr", routing_reason=reason,
                                latency_ms=round((perf_counter() - start) * 1000, 2))
-    print(json.dumps({"event": "prediction", **response.model_dump(), **details}))
+    log_prediction(response, routed, details)
     return response
+
+
+def log_prediction(response, routed, details):
+    # CloudWatch averages these samples. Only routed requests count towards fallback.
+    metrics = {"RoutedPercent": 100 if routed else 0}
+    if routed:
+        metrics["FallbackPercent"] = 100 if response.fallback else 0
+    if not routed or "cost_usd" in details:
+        metrics["UsdPerThousand"] = 1000 * details.get("cost_usd", 0)
+
+    metadata = {
+        "Timestamp": int(time() * 1000),
+        "CloudWatchMetrics": [{
+            "Namespace": "Sentiment/Hybrid",
+            "Dimensions": [[]],
+            "Metrics": [{"Name": name} for name in metrics],
+        }],
+    }
+    print(json.dumps({"_aws": metadata, "event": "prediction", **metrics,
+                      **response.model_dump(), **details}))
 
 
 handler = Mangum(app)
