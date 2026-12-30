@@ -55,3 +55,7 @@ Reusing the latest tag can leave Lambda running an older image. CI tests the con
 ## Keep the threshold fixed after testing
 
 At 0.85, the hybrid scored 87.67% macro F1 on 916 filtered reviews, 0.33 points below target. It avoided 410 calls and finished 0.12 points behind full Lite coverage. We kept the threshold unchanged to avoid tuning against the test results. Earlier notebook experiments may overlap this split, so fresh labels are needed for independent confirmation.
+
+## Lambda startup
+
+CloudWatch recorded a 10-second timeout on the first routed prediction at 512 MB. We raised memory to 1,024 MB and the timeout to 20 seconds. The next first routed prediction succeeded in 8.8 seconds of application time. This leaves more room for startup but does not guarantee fast cold requests.

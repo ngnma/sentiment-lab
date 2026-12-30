@@ -66,8 +66,8 @@ resource "aws_lambda_function" "classic_ml" {
   role          = aws_iam_role.lambda_exec.arn
   package_type  = "Image"   # package_type = "Image" — tells Lambda "you're getting a Docker image"
   image_uri     = "${aws_ecr_repository.classic_ml.repository_url}@${var.image_digest}"
-  timeout       = 10    # timeout / memory_size — Lambda kills our function if it runs longer than timeout seconds; scikit-learn + our pipeline needs enough memory to load without crashing. 512MB and 10s is a safe starting point for a small model.
-  memory_size   = 512
+  timeout       = 20
+  memory_size   = 1024
 }
 
 # API Gateway -> giving our Lambda a public URL
